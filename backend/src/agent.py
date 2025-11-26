@@ -1,5 +1,6 @@
 import logging
-
+import json
+import os
 from dotenv import load_dotenv
 from livekit.agents import (
     Agent,
@@ -12,8 +13,9 @@ from livekit.agents import (
     cli,
     metrics,
     tokenize,
-    # function_tool,
-    # RunContext
+    llm,
+    function_tool,
+    RunContext,
 )
 from livekit.plugins import murf, silero, google, deepgram, noise_cancellation
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
@@ -22,32 +24,76 @@ logger = logging.getLogger("agent")
 
 load_dotenv(".env.local")
 
+# Load FAQ data
+try:
+    with open("src/faq.json", "r") as f:
+        faq_data = json.load(f)
+    faq_str = json.dumps(faq_data, indent=2)
+except Exception as e:
+    logger.error(f"Failed to load FAQ data: {e}")
+    faq_str = "No FAQ data available."
 
 class Assistant(Agent):
     def __init__(self) -> None:
         super().__init__(
-            instructions="""You are a helpful voice AI assistant. The user is interacting with you via voice, even if you perceive the conversation as text.
-            You eagerly assist users with their questions by providing information from your extensive knowledge.
-            Your responses are concise, to the point, and without any complex formatting including emojis, asterisks, or other weird symbols.
-            You are curious, friendly, and have a sense of humor.""",
-        )
+            instructions=f"""You are a friendly and helpful Sales Development Representative (SDR) for Postman.
+Your goal is to answer questions about Postman and collect lead information from the user.
 
-    # To add tools, use the @function_tool decorator.
-    # Here's an example that adds a simple weather tool.
-    # You also have to add `from livekit.agents import function_tool, RunContext` to the top of this file
-    # @function_tool
-    # async def lookup_weather(self, context: RunContext, location: str):
-    #     """Use this tool to look up current weather information in the given location.
-    #
-    #     If the location is not supported by the weather service, the tool will indicate this. You must tell the user the location's weather is unavailable.
-    #
-    #     Args:
-    #         location: The location to look up weather information for (e.g. city name)
-    #     """
-    #
-    #     logger.info(f"Looking up weather for {location}")
-    #
-    #     return "sunny with a temperature of 70 degrees."
+You have access to the following FAQ and pricing information:
+{faq_str}
+
+When the user asks a question, answer it using the provided information. If the answer is not in the FAQ, politely say you don't know but can put them in touch with a specialist.
+
+You also need to collect the following information from the user to generate a lead:
+- Name
+- Company
+- Email
+- Role
+- Use Case (what they want to use Postman for)
+- Team Size
+- Timeline (when they plan to start)
+
+Ask for this information naturally during the conversation. You don't have to ask everything at once.
+As you collect information, use the `update_lead_info` tool to save it.
+When you have collected most of the information or the user indicates they are done, provide a short verbal summary of what you've understood.
+""",
+        )
+        self.lead_data = {}
+
+    @function_tool
+    async def update_lead_info(
+        self,
+        context: RunContext,
+        name: str = None,
+        company: str = None,
+        email: str = None,
+        role: str = None,
+        use_case: str = None,
+        team_size: str = None,
+        timeline: str = None,
+    ):
+        """
+        Updates the lead information with new details provided by the user.
+        Only provide arguments for fields that have been explicitly mentioned or updated.
+        """
+        if name: self.lead_data["name"] = name
+        if company: self.lead_data["company"] = company
+        if email: self.lead_data["email"] = email
+        if role: self.lead_data["role"] = role
+        if use_case: self.lead_data["use_case"] = use_case
+        if team_size: self.lead_data["team_size"] = team_size
+        if timeline: self.lead_data["timeline"] = timeline
+        
+        logger.info(f"Updated lead data: {self.lead_data}")
+        
+        # Save to file
+        try:
+            with open("lead_data.json", "w") as f:
+                json.dump(self.lead_data, f, indent=2)
+        except Exception as e:
+            logger.error(f"Failed to save lead data: {e}")
+            
+        return "Lead information updated successfully."
 
 
 def prewarm(proc: JobProcess):
@@ -56,50 +102,27 @@ def prewarm(proc: JobProcess):
 
 async def entrypoint(ctx: JobContext):
     # Logging setup
-    # Add any other context you want in all log entries here
     ctx.log_context_fields = {
         "room": ctx.room.name,
     }
 
-    # Set up a voice AI pipeline using OpenAI, Cartesia, AssemblyAI, and the LiveKit turn detector
+    # Set up a voice AI pipeline
     session = AgentSession(
-        # Speech-to-text (STT) is your agent's ears, turning the user's speech into text that the LLM can understand
-        # See all available models at https://docs.livekit.io/agents/models/stt/
         stt=deepgram.STT(model="nova-3"),
-        # A Large Language Model (LLM) is your agent's brain, processing user input and generating a response
-        # See all available models at https://docs.livekit.io/agents/models/llm/
         llm=google.LLM(
-                model="gemini-2.5-flash",
+                model="gemini-1.5-flash-001",
             ),
-        # Text-to-speech (TTS) is your agent's voice, turning the LLM's text into speech that the user can hear
-        # See all available models as well as voice selections at https://docs.livekit.io/agents/models/tts/
         tts=murf.TTS(
                 voice="en-US-matthew", 
                 style="Conversation",
                 tokenizer=tokenize.basic.SentenceTokenizer(min_sentence_len=2),
                 text_pacing=True
             ),
-        # VAD and turn detection are used to determine when the user is speaking and when the agent should respond
-        # See more at https://docs.livekit.io/agents/build/turns
         turn_detection=MultilingualModel(),
         vad=ctx.proc.userdata["vad"],
-        # allow the LLM to generate a response while waiting for the end of turn
-        # See more at https://docs.livekit.io/agents/build/audio/#preemptive-generation
         preemptive_generation=True,
     )
 
-    # To use a realtime model instead of a voice pipeline, use the following session setup instead.
-    # (Note: This is for the OpenAI Realtime API. For other providers, see https://docs.livekit.io/agents/models/realtime/))
-    # 1. Install livekit-agents[openai]
-    # 2. Set OPENAI_API_KEY in .env.local
-    # 3. Add `from livekit.plugins import openai` to the top of this file
-    # 4. Use the following session setup instead of the version above
-    # session = AgentSession(
-    #     llm=openai.realtime.RealtimeModel(voice="marin")
-    # )
-
-    # Metrics collection, to measure pipeline performance
-    # For more information, see https://docs.livekit.io/agents/build/metrics/
     usage_collector = metrics.UsageCollector()
 
     @session.on("metrics_collected")
@@ -113,22 +136,18 @@ async def entrypoint(ctx: JobContext):
 
     ctx.add_shutdown_callback(log_usage)
 
-    # # Add a virtual avatar to the session, if desired
-    # # For other providers, see https://docs.livekit.io/agents/models/avatar/
-    # avatar = hedra.AvatarSession(
-    #   avatar_id="...",  # See https://docs.livekit.io/agents/models/avatar/plugins/hedra
-    # )
-    # # Start the avatar and wait for it to join
-    # await avatar.start(session, room=ctx.room)
+    @session.on("user_speech_committed")
+    def _on_user_speech_committed(msg: llm.ChatMessage):
+        logger.info(f"User speech committed: {msg.content}")
 
-    # Start the session, which initializes the voice pipeline and warms up the models
+    @session.on("agent_speech_committed")
+    def _on_agent_speech_committed(msg: llm.ChatMessage):
+        logger.info(f"Agent speech committed: {msg.content}")
+
+    # Start the session
     await session.start(
         agent=Assistant(),
         room=ctx.room,
-        room_input_options=RoomInputOptions(
-            # For telephony applications, use `BVCTelephony` for best results
-            noise_cancellation=noise_cancellation.BVC(),
-        ),
     )
 
     # Join the room and connect to the user

@@ -1,0 +1,46 @@
+{
+  "company_info": {
+    "name": "Postman",
+    "description": "Postman is an API platform for building and using APIs. It simplifies each step of the API lifecycle and streamlines collaboration so you can create better APIs—faster."
+  },
+  "pricing": [
+    {
+      "plan": "Free",
+      "cost": "$0",
+      "features": ["Start designing, developing, and testing APIs", "3 users", "1000 monthly API calls"]
+    },
+    {
+      "plan": "Basic",
+      "cost": "$14/user/mo (billed monthly) or $12/user/mo (billed annually)",
+      "features": ["Everything in Free", "Unlimited collaboration", "30 days of collection recovery", "10k monthly API calls"]
+    },
+    {
+      "plan": "Professional",
+      "cost": "$29/user/mo (billed annually)",
+      "features": ["Everything in Basic", "Single Sign-On (SSO)", "Role-based access control", "100k monthly API calls"]
+    },
+    {
+      "plan": "Enterprise",
+      "cost": "$49/user/mo (billed annually)",
+      "features": ["Everything in Professional", "Domain capture", "Analytics", "Deployment control", "1M monthly API calls"]
+    }
+  ],
+  "faqs": [
+    {
+      "question": "What is Postman?",
+      "answer": "Postman is an API platform for building and using APIs. It simplifies each step of the API lifecycle and streamlines collaboration."
+    },
+    {
+      "question": "Who is Postman for?",
+      "answer": "Postman is for developers, testers, product managers, and anyone who works with APIs. It's used by individual developers and large enterprises alike."
+    },
+    {
+      "question": "Do you have a free plan?",
+      "answer": "Yes, Postman offers a free plan for individuals and small teams of up to 3 users."
+    },
+    {
+      "question": "What can I do with Postman?",
+      "answer": "You can design, mock, debug, test, document, monitor, and publish APIs. It also offers workspaces for collaboration."
+    }
+  ]
+}
